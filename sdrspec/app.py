@@ -74,10 +74,10 @@ def build_presets():
           dict(center=f + 50e3, tune=f, mode="WFM", bw=200000, decoders=[], af_range=(0, 16000),
                rf_span=350e3, sdrsharp=f"WFM, {f / 1e3:g} kHz, BW 200 kHz"))
          for f in (88.5e6,)]
-    for f in (98.5e6, 104.9e6):         # HD Radio stations: tune them and switch HD1 decoding on
-        p.insert(0, ("FM", f"FM broadcast {f / 1e6:g} MHz  (WFM + HD Radio HD1 digital)",
+    for f, hd in ((98.5e6, 1), (104.9e6, 0)):   # HD Radio stations: tune them and switch HD decoding on
+        p.insert(0, ("FM", f"FM broadcast {f / 1e6:g} MHz  (WFM + HD Radio HD{hd + 1} digital)",
                      dict(center=f + 50e3, tune=f, mode="WFM", bw=200000, decoders=[], af_range=(0, 16000),
-                          rf_span=350e3, hd=0,
+                          rf_span=350e3, hd=hd,
                           sdrsharp=f"WFM, {f / 1e3:g} kHz, BW 200 kHz (HD Radio not in SDR#)")))
     p.append(("Time", "WWVB 60 kHz  (CW, carrier -> 1 kHz tone)",
           dict(center=100e3, tune=60e3, mode="CW", bw=200, pitch=1000, decoders=["WWVB"],
