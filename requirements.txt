@@ -1,0 +1,7 @@
+numpy>=1.24
+scipy>=1.10
+matplotlib>=3.7
+pyqtgraph>=0.13.4
+PySide6-Essentials>=6.6   # core Qt only (the full PySide6 adds ~170 MB of unused modules)
+sounddevice>=0.4.6
+# Optional: SoapySDR bindings (not on pip; comes with PothosSDR / radioconda)
