@@ -194,3 +194,15 @@ sdrspec/
   ones; WSJT-X's `wsprd` handles those.
 * The Airspy HF+ supports only fixed sample rates (taken from the device). The bandwidth setting
   is the demodulator filter.
+
+## Third-party software and licenses
+
+* **`nrsc5.exe`** (HD Radio decoder) is free software under the **GNU General Public License,
+  version 3 or later**. It is not part of sdrspec; sdrspec only runs it as a separate program.
+  Source code and license: <https://github.com/theori-io/nrsc5> (the included copy was built from
+  commit `631abc1`, <https://github.com/theori-io/nrsc5/commit/631abc16f0c09537c3acedba65dd18a7d0c15866>,
+  with MSYS2 and static linking, so it also contains its libraries: FFTW, libao and libusb, under
+  their own licenses). You may rebuild it from that source and replace the file.
+* `airspyhf.dll`, `airspy.dll`, `libusb-1.0.dll`, `portaudio.dll`, `pthreadVC2.dll` and
+  `shark.dll` are third-party libraries under their own licenses (Airspy: <https://github.com/airspy>,
+  libusb: <https://libusb.info>, PortAudio: <http://www.portaudio.com>).
