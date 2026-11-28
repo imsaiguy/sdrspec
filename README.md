@@ -195,6 +195,11 @@ sdrspec/
 * The Airspy HF+ supports only fixed sample rates (taken from the device). The bandwidth setting
   is the demodulator filter.
 
+## License
+
+sdrspec's own code is released under the [MIT License](LICENSE), copyright (c) 2026 imsai_guy.
+The third-party programs and libraries below are not covered by it; each keeps its own license.
+
 ## Third-party software and licenses
 
 * **`nrsc5.exe`** (HD Radio decoder) is free software under the **GNU General Public License,
