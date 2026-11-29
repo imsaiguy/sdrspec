@@ -26,7 +26,7 @@ Optional extras:
 | For | Install |
 |---|---|
 | WSPR (optional) | Built-in decoder needs nothing. Optionally [WSJT-X](https://wsjt.sourceforge.io/)'s `wsprd.exe` (a few dB more sensitive) |
-| HD Radio (FM digital) | `nrsc5.exe` from [theori-io/nrsc5](https://github.com/theori-io/nrsc5) (no official Windows download: build it with MSYS2). Put `nrsc5.exe` and its DLLs in this folder, or set the path in the *HD Radio* box |
+| HD Radio (FM digital) | `nrsc5.exe` from [theori-io/nrsc5](https://github.com/theori-io/nrsc5) (no official Windows download: build it with MSYS2, step by step in [BUILD_NRSC5.md](BUILD_NRSC5.md)). Put `nrsc5.exe` and its DLLs in this folder, or set the path in the *HD Radio* box |
 | SDR# audio input | [VB-Audio Virtual Cable](https://vb-audio.com/Cable/) |
 | Direct Airspy | nothing — uses the `airspyhf.dll` from your SDR# folder |
 | SoapySDR | PothosSDR / radioconda Python with SoapySDR bindings |
@@ -64,6 +64,31 @@ streams (this takes 20–30 s after the signal locks; the analog plays meanwhile
 audio to line up with the analog and fills every lost packet from the analog with a short
 crossfade and matched loudness. The box shows how much of the sound came from the analog.
 HD2–HD4 have no analog twin and are played straight, so they can drop out on a weak signal.
+
+## Signal ID (what kind of signal is this?)
+
+Tick **Identify signal type** (*Signal ID (beta)* box) and a small window ranks the most likely
+modulations of the strongest signal near the tuned frequency. Pick the search window (±2 to ±20 kHz)
+so the tuning does not have to be exact; the window reports where the signal really is. It needs an
+I/Q source (Airspy HF+, SoapySDR, I/Q file), not an audio input. Closing the window switches the
+feature off.
+
+For the best guess it shows the confidence, the full ranking (hover a name to see why) and what it
+measured: frequency, occupied bandwidth, symbol rate (baud), tone shift or number of tones, carrier
+and sidebands, signal strength, on/off timing (keying, 15 s FT8 / 2 min WSPR slots), typical users
+and, where a waveform gives it away, a country hint. A first guess comes after about 10 s; timing
+based ones (FT8, WSPR, slow beacons) need 1–2 minutes of observation.
+
+Recognised: CW, carrier / tone, FT8, FT4, WSPR, RTTY / FSK (NAVTEX / SITOR-B), multi-tone FSK, PSK31,
+weather fax, AM (broadcast, time stations, the UVB-76 "Buzzer"), SSB voice, narrow FM, OFDM / DRM-like,
+wideband FM, HD Radio, pulsed radar and chirp sounders, and fingerprints of military data modems
+(ALE, STANAG 4285 / MIL-STD-188-110 style 8-PSK, Link 11-style multi-tone). Nothing is decoded.
+
+**Limits:** this is a classifier built from the *shape* of the signal and was tuned on synthetic
+signals, not yet on a large set of off-air recordings. Weak, fading or overlapping signals are
+often "Unknown". The military and government entries (modes, typical users, countries) are written
+from memory of public information; they are hints, never proof, and a country is only named when the
+signal is distinctive (such as the Buzzer).
 
 ## Display extras
 
@@ -171,6 +196,7 @@ sdrspec/
   sources.py    Airspy HF+ (ctypes), SoapySDR, audio in/out, WAV
   dsp.py        polyphase resampler, NCO, demodulator, spectrogram
   engine.py     worker thread wiring sources -> waterfalls / audio / decoders
+  sigid.py      Signal ID: modulation classifier for the strongest signal near the tuned frequency
   decoders/     wwvb.py, wwv.py, lftime.py (DCF77/MSF/JJY), wspr*.py, ft8.py (FT8/FT4),
                 cw.py, fsk.py (RTTY/NAVTEX), wefax.py, common.py
   app.py        Qt GUI (PySide6 + pyqtgraph)

@@ -1086,6 +1086,96 @@ def _spin(lo, hi, val, dec=0, step=1.0, suffix=""):
     return s
 
 
+class SigIDWindow(QtWidgets.QWidget):
+    """Small floating window for the Signal ID feature: the best guess, a ranking with confidence bars and
+    the measured details (frequency, bandwidth, speed ...)."""
+    closed = QtCore.Signal()
+    ROWS = 6
+
+    def __init__(self, parent=None):
+        super().__init__(parent, QtCore.Qt.WindowType.Tool)
+        self.setWindowTitle("Signal ID (best guess)")
+        v = QtWidgets.QVBoxLayout(self)
+        v.setContentsMargins(8, 8, 8, 8)
+        self.lbl_best = QtWidgets.QLabel("")
+        self.lbl_best.setWordWrap(True)
+        self.lbl_best.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        v.addWidget(self.lbl_best)
+        self.bars = []
+        grid = QtWidgets.QGridLayout()
+        grid.setColumnStretch(0, 1)
+        for i in range(self.ROWS):
+            name = QtWidgets.QLabel("")
+            name.setMinimumWidth(190)
+            bar = QtWidgets.QProgressBar()
+            bar.setRange(0, 100)
+            bar.setFixedWidth(110)
+            bar.setFixedHeight(16)
+            bar.setFormat("%v %")
+            grid.addWidget(name, i, 0)
+            grid.addWidget(bar, i, 1)
+            self.bars.append((name, bar))
+        v.addLayout(grid)
+        self.lbl_info = QtWidgets.QLabel("")
+        self.lbl_info.setWordWrap(True)
+        self.lbl_info.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        self.lbl_info.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.lbl_info.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop | QtCore.Qt.AlignmentFlag.AlignLeft)
+        sa = QtWidgets.QScrollArea()
+        sa.setWidgetResizable(True)
+        sa.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        sa.setWidget(self.lbl_info)
+        v.addWidget(sa, 1)
+        note =QtWidgets.QLabel("A best guess from the shape of the signal only, nothing is decoded. "
+                                "Military / government entries are typical fingerprints, not proof.")
+        note.setWordWrap(True)
+        note.setStyleSheet("color: gray; font-size: 9pt")
+        v.addWidget(note)
+        self.resize(440, 640)
+        self.clear("Listening ...")
+
+    @staticmethod
+    def _esc(s):
+        return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+    def clear(self, msg="Listening ..."):
+        self.lbl_best.setText(f"<span style='color:gray'>{self._esc(msg)}</span>")
+        self.lbl_info.setText("")
+        for name, bar in self.bars:
+            name.setText("")
+            bar.setValue(0)
+            bar.setVisible(False)
+
+    def show_result(self, res):
+        rk = res.get("ranking") or []
+        if not rk:
+            self.clear("No result yet ...")
+            return
+        best = rk[0]
+        pct = int(round(best["conf"] * 100))
+        self.lbl_best.setText(f"<span style='font-size:13pt'><b>{self._esc(best['name'])}</b></span><br>"
+                              f"<span style='color:gray'>{self._esc(res.get('category', ''))} &nbsp;-&nbsp; "
+                              f"confidence {pct} %</span>")
+        for i, (name, bar) in enumerate(self.bars):
+            if i < len(rk):
+                name.setText(self._esc(rk[i]["name"]))
+                name.setToolTip(self._esc(rk[i].get("why", "")))
+                bar.setValue(int(round(rk[i]["conf"] * 100)))
+                bar.setVisible(True)
+            else:
+                name.setText("")
+                bar.setVisible(False)
+        rows = []
+        for lab, val in res.get("lines", []):
+            rows.append(f"<tr><td style='color:gray;padding-right:8px' valign='top'>{self._esc(lab)}</td>"
+                        f"<td>{self._esc(val)}</td></tr>")
+        self.lbl_info.setText("<table>" + "".join(rows) + "</table>")
+
+    def closeEvent(self, ev):
+        self.closed.emit()
+        super().closeEvent(ev)
+
+
 class MainWindow(QtWidgets.QMainWindow):
     SRC_AIRSPY, SRC_SOAPY, SRC_AUDIO, SRC_AUDIO_IQ, SRC_WAV = range(5)
 
@@ -1311,6 +1401,29 @@ class MainWindow(QtWidgets.QMainWindow):
         f.addRow("Program", self.cmb_hd_prog)
         f.addRow("nrsc5.exe", self._with_browse(self.ed_nrsc5, "nrsc5 (nrsc5.exe)"))
         f.addRow(self.lbl_hd)
+        lv.addWidget(g)
+
+        # --- Signal ID (modulation guess)
+        g = QtWidgets.QGroupBox("Signal ID (beta)")
+        f = QtWidgets.QFormLayout(g)
+        self.chk_sigid = QtWidgets.QCheckBox("Identify signal type")
+        self.chk_sigid.setToolTip("Measures the strongest signal near the tuned frequency and ranks the most likely\n"
+                                  "modulations (CW, FT8, RTTY, SSB, AM, fax, ALE, military data modems ...) in a\n"
+                                  "small window, with frequency, bandwidth, speed and typical users.\n"
+                                  "Needs an I/Q source. Takes about 10 s to get a first guess, 1-2 min for the\n"
+                                  "timing based ones (FT8, WSPR). Nothing is decoded.")
+        self.cmb_sigid_win = QtWidgets.QComboBox()
+        for khz in (2, 5, 10, 20):
+            self.cmb_sigid_win.addItem(f"± {khz} kHz", khz * 1000.0)
+        self.cmb_sigid_win.setCurrentIndex(2)
+        self.cmb_sigid_win.setToolTip("Search window around the tuned frequency: the strongest signal inside it is\n"
+                                      "analysed, so the tuning does not have to be exact.")
+        self.chk_sigid.toggled.connect(self._on_sigid)
+        self.cmb_sigid_win.currentIndexChanged.connect(self._on_sigid)
+        f.addRow(self.chk_sigid)
+        f.addRow("Search window", self.cmb_sigid_win)
+        self.sigid_win = None
+        self.sp_tune.valueChanged.connect(self._sigid_retuned)
         lv.addWidget(g)
 
         # --- display
@@ -1715,6 +1828,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.ed_nrsc5.setText(get("nrsc5", ""))
         self.cmb_hd_prog.setCurrentIndex(max(0, min(3, int(get("hd_program", 0)))))
         self.chk_hd.setChecked(str(get("hd_on", "false")).lower() == "true")
+        self.cmb_sigid_win.setCurrentIndex(max(0, min(3, int(get("sigid_window", 2)))))
+        self.chk_sigid.setChecked(str(get("sigid_on", "false")).lower() == "true")
         self._on_fft()
 
     def _save_settings(self):
@@ -1748,6 +1863,10 @@ class MainWindow(QtWidgets.QMainWindow):
         q.setValue("nrsc5", self.ed_nrsc5.text())
         q.setValue("hd_program", self.cmb_hd_prog.currentIndex())
         q.setValue("hd_on", "true" if self.chk_hd.isChecked() else "false")
+        q.setValue("sigid_on", "true" if self.chk_sigid.isChecked() else "false")
+        q.setValue("sigid_window", self.cmb_sigid_win.currentIndex())
+        if self.sigid_win is not None and self.sigid_win.isVisible():
+            q.setValue("sigid_geometry", self.sigid_win.saveGeometry())
         q.setValue("wspr_hop_cycles", self.sp_hop.value())
         q.setValue("wspr_hop_bands", ",".join(b for b, a in self.act_band.items() if a.isChecked()))
         if self.survey_win is not None:
@@ -2204,6 +2323,32 @@ class MainWindow(QtWidgets.QMainWindow):
             self.lbl_hd.setText("Looking for an HD Radio signal ..." if find_nrsc5(self.ed_nrsc5.text().strip() or None)
                                 else "")
 
+    def _on_sigid(self, *_):
+        on = self.chk_sigid.isChecked()
+        self.engine.set_sigid(on, self.cmb_sigid_win.currentData())
+        if on:
+            if self.sigid_win is None:
+                self.sigid_win = SigIDWindow(self)
+                self.sigid_win.closed.connect(self._sigid_closed)
+                g = self.qs.value("sigid_geometry")
+                if g:
+                    self.sigid_win.restoreGeometry(g)
+            self.sigid_win.clear("Listening ... (first guess after about 10 s)")
+            self.sigid_win.show()
+            self.sigid_win.raise_()
+        elif self.sigid_win is not None:
+            self.qs.setValue("sigid_geometry", self.sigid_win.saveGeometry())
+            self.sigid_win.hide()
+
+    def _sigid_closed(self):
+        """The user closed the Signal ID window: that switches the feature off."""
+        if self.chk_sigid.isChecked():
+            self.chk_sigid.setChecked(False)
+
+    def _sigid_retuned(self, *_):
+        if self.chk_sigid.isChecked() and self.sigid_win is not None:
+            self.sigid_win.clear("Retuned - listening ...")
+
     def _on_audio_out(self, *_):
         self.engine.set_audio_out(self.chk_audio.isChecked(), self.cmb_audio_out.currentData(),
                                   self.sl_vol.value() / 100.0)
@@ -2450,10 +2595,18 @@ class MainWindow(QtWidgets.QMainWindow):
             if p["title"] and who != getattr(self, "_hd_who", None):
                 self._hd_who = who
                 self._logline(f"HD    {who}", "#00838f", bold=True)
+        elif kind == "sigid":
+            if self.chk_sigid.isChecked() and self.sigid_win is not None:
+                tune = payload.get("tune_hz")
+                if tune is None or abs(tune - self.sp_tune.value() * 1000.0) < 1.0:    # ignore a stale result
+                    self.sigid_win.show_result(payload)
         elif kind == "status":
             self._logline(f"{name:5s} {payload}", "gray")
         elif kind == "error":
             self._logline(f"ERROR {payload}" if name == "engine" else f"{name:5s} {payload}", "#c62828")
+            if name == "SigID":
+                if self.sigid_win is not None and self.chk_sigid.isChecked():
+                    self.sigid_win.clear(str(payload).splitlines()[0][:200])
             if name == "HD":                       # the engine has switched HD decoding off: show it
                 self.chk_hd.blockSignals(True)
                 self.chk_hd.setChecked(False)

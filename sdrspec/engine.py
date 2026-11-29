@@ -20,6 +20,7 @@ from .decoders import make_decoder
 from .dsp import Demodulator, Spectrogram, StreamResampler
 from .hdradio import HD_MIN_FS, HDRadio, find_nrsc5
 from .scan import Sweep
+from .sigid import SignalID
 from .sources import AudioOutput, Source
 
 DECODER_FS = 12000.0
@@ -46,6 +47,9 @@ class Engine:
         self.hd: HDRadio | None = None           # HD Radio (nrsc5) decoder, running while WFM + enabled
         self.hd_cfg = dict(enabled=False, exe=None, program=0)
         self._hd_key = None
+        self.sigid: SignalID | None = None        # signal identification worker, while enabled
+        self.sigid_cfg = dict(enabled=False, window=10000.0)
+        self._sigid_warned = False
         self.recorder = None
         self.fs_audio = 48000.0
         # audio dBFS, RF dB in the passband, RF noise floor in dB per Hz (None until measured)
@@ -86,6 +90,7 @@ class Engine:
             self._thread = None
         with self.lock:
             self._stop_hd()
+            self._stop_sigid()
             if self.audio_out:
                 self.audio_out.close()
                 self.audio_out = None
@@ -195,6 +200,38 @@ class Engine:
         """HD Radio (NRSC-5) decoding through nrsc5.exe.  Active only in WFM mode on a complex source."""
         with self.lock:
             self.hd_cfg.update(enabled=bool(enabled), exe=exe or None, program=int(program))
+
+    def set_sigid(self, enabled: bool, window_hz: float | None = None):
+        """Signal identification (sigid.py): guess the modulation of the strongest signal near the tuned
+        frequency.  Needs an I/Q source.  Results arrive as ("SigID", "sigid", result) events."""
+        with self.lock:
+            self.sigid_cfg["enabled"] = bool(enabled)
+            if window_hz:
+                self.sigid_cfg["window"] = float(window_hz)
+                if self.sigid is not None:
+                    self.sigid.set_window(window_hz)
+            self._sigid_warned = False
+            if not enabled:
+                self._stop_sigid()
+
+    def _stop_sigid(self):
+        if self.sigid is not None:
+            sg, self.sigid = self.sigid, None
+            sg.close()
+
+    def _sigid_step(self, block, t):
+        cfg, src, c = self.sigid_cfg, self.source, self.demod_cfg
+        if not cfg["enabled"]:
+            return
+        if not src.is_complex:
+            if not self._sigid_warned:
+                self._sigid_warned = True
+                self.events.put(("SigID", "error", "Signal ID needs an I/Q source (Airspy HF+, SoapySDR or an I/Q "
+                                                   "file), not an audio input."))
+            return
+        if self.sigid is None:
+            self.sigid = SignalID(self._emit_for("SigID"), cfg["window"])
+        self.sigid.feed(block, c["tune_hz"] - src.center_hz, src.fs, src.center_hz, c["tune_hz"], t)
 
     def _stop_hd(self):
         if self.hd is not None:
@@ -377,6 +414,7 @@ class Engine:
                                  cw_pitch=c["cw_pitch"], agc=c["agc"])
             raw, out = self.demod.process(block)
             self._hd_step(block)
+            self._sigid_step(block, t)
             for row in job.result():
                 self.rf_rows.append((f0, spec.df, row, t))
             self.stats["rf_db"] = 10 * math.log10(self.demod.rf_power + 1e-20)
